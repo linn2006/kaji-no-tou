@@ -104,7 +104,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(
 </div>
 <div class="help">
 <b>探索</b> <kbd>↑</kbd><kbd>W</kbd> 前進　<kbd>↓</kbd><kbd>S</kbd> 後退　<kbd>←</kbd><kbd>A</kbd> / <kbd>→</kbd><kbd>D</kbd> 向きを変える。階段のマスに乗ると上り下りや帰還を選べます。<br>
-<b>戦闘</b> 動き回る魔物に照準を重ね、<b>ボタンを離した瞬間</b>に重なっていれば命中。2秒以内（8〜10階は1秒以内）に当てられないと反撃を受けます。<br>
+<b>戦闘</b> 動き回る魔物に照準を重ね、<b>ボタンを離した瞬間</b>に重なっていれば命中。2秒以内（8・9階は1.5秒、10階は1秒以内）に当てられないと反撃を受けます。<br>
 <b>ルール</b> HPは常に16、街に戻ると全快。力尽きるとその探索で拾った素材は失われ、借りていた武器も壊れます。武器の使用回数は攻撃力の2倍で、攻撃を1回当てるごとに1減り、0で壊れます（回復はできません）。武器の貸し出しは最後に街を出入りしてから60分で期限切れになり、ほかの人が借りられるようになります。ダンジョンは日本時間の日付ごとに作り直されます。
 </div>
 </div>
@@ -126,7 +126,7 @@ const METAL_ATK={m1:[1,3],m2:[4,12],m3:[9,27],m4:[10,34]};
 const MAT=Object.fromEntries([...MET,...GEM].map(m=>[m.k,m]));
 const metalFor=f=>f<=3?'m1':f<=6?'m2':f<=9?'m3':'m4';
 const HPMAX=16, TOP=10,
-      counterFor=f=>f>=8?1:2,  // 反撃までの秒数（8〜10階は1秒）
+      counterFor=f=>f>=10?1:f>=8?1.5:2,  // 反撃までの秒数（8・9階は1.5秒、10階は1秒）
       RENT_MS=60*60*1000, GEM_RATE=.05;
 const sizeOf=f=>20+6*(f-1);
 const ENEMY=[null,
@@ -222,7 +222,7 @@ async function enterDungeon(start){
   showDlg('塔の入口','塔へ向かっています…',[]);
   try{ applyState(await rpc('start_trip',{p_token:token})); }catch(e){ showDlg('出発できません',errMsg(e),[['閉じる',hideDlg]]); return; }
   const w=myWeapon(), date=today(); if(start>reachedFloor()) start=1; const map=await loadFloor(date,start); hideDlg();
-  trip={date,hp:HPMAX,floor:start,bag:{},weapon:w?{...w}:null,kills:0,seen:{}};
+  trip={date,hp:HPMAX,floor:start,bag:{},weapon:w?{...w}:null,kills:0,seen:loadSeen(date)};
   setFloor(map,'down'); mode='dungeon'; $('town').hidden=true; syncCtl(); addLog(`${date} の塔 ${start}階。${w?`装備：${w.name}（攻撃力${w.atk}）`:'武器なし：素手（攻撃力1）'}`); sfx('stairs');
 }
 function setFloor(map,arrive){ trip.map=map; trip.floor=map.floor; trip.grid=map.rows; const p=arrive==='up'&&map.up?map.up:map.down; trip.x=p[0]; trip.y=p[1];
@@ -230,9 +230,15 @@ function setFloor(map,arrive){ trip.map=map; trip.floor=map.floor; trip.grid=map
   trip.px=trip.x+.5; trip.py=trip.y+.5; trip.ang=trip.dir*Math.PI/2; safeSteps=3; trip.floorSteps=0; reveal(); }
 function cell(x,y){ const r=trip.grid[y]; return r&&r[x]?r[x]:'#'; }
 function seenKey(){ return trip.date+'-'+trip.floor; }
-function reveal(){ const k=seenKey(); const s=trip.seen[k]||(trip.seen[k]=new Set()); for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) s.add((trip.x+dx)+','+(trip.y+dy)); }
+// explored squares are kept in this browser for the day (the tower changes at midnight JST)
+function loadSeen(date){ const d=LS.get('kaji_seen',null), out={}; if(d&&d.date===date&&d.floors) for(const [f,arr] of Object.entries(d.floors)) if(Array.isArray(arr)) out[date+'-'+f]=new Set(arr.filter(x=>typeof x==='string')); return out; }
+let seenSavedAt=0;
+function saveSeen(force){ if(!trip) return; const now=Date.now(); if(!force&&now-seenSavedAt<1500) return; seenSavedAt=now;
+  const floors={}; for(const [k,set] of Object.entries(trip.seen)) floors[k.slice(trip.date.length+1)]=[...set]; LS.set('kaji_seen',{date:trip.date,floors}); }
+function reveal(){ const k=seenKey(); const s=trip.seen[k]||(trip.seen[k]=new Set()); for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) s.add((trip.x+dx)+','+(trip.y+dy));  saveSeen(); }
 async function returnTown(reason){
   const fl=flushUses();
+  saveSeen(true);
   const bag=trip?trip.bag:{}, dead=reason==='dead'; let st=null, msg='';
   trip=null; B=null; mode='town'; $('c').classList.remove('battle'); syncCtl();
   showDlg('帰還','街へ戻っています…',[]);
