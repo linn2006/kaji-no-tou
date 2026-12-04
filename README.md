@@ -12,7 +12,7 @@
 |---|---|
 | ゲーム本体 | `index.html`（GitHub Pages） |
 | データベースとサーバー側の処理 | Supabase（プロジェクト `kaji-no-tou`、東京リージョン） |
-| データベースの作り方 | `supabase/schema.sql` |
+| データベースの作り方 | `supabase/`（番号順に実行。手順は `supabase/README.md`） |
 
 テーブル（`players` / `weapons` / `maps`）は外から直接書き換えられない。
 武器の作成（攻撃力の乱数と素材の消費）、レンタル、探索の持ち帰りは、すべて Supabase 上の関数で処理する。
