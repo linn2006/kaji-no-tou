@@ -105,7 +105,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(
 <div class="help">
 <b>探索</b> <kbd>↑</kbd><kbd>W</kbd> 前進　<kbd>↓</kbd><kbd>S</kbd> 後退　<kbd>←</kbd><kbd>A</kbd> / <kbd>→</kbd><kbd>D</kbd> 向きを変える。階段のマスに乗ると上り下りや帰還を選べます。<br>
 <b>戦闘</b> 動き回る魔物に照準を重ね、<b>ボタンを離した瞬間</b>に重なっていれば命中。2秒以内に当てられないと反撃を受けます。<br>
-<b>ルール</b> HPは常に16、街に戻ると全快。力尽きるとその探索で拾った素材は失われます。武器の使用回数は攻撃力の2倍で、戦闘1回ごとに1減り、0で壊れます（回復はできません）。武器の貸し出しは最後に街を出入りしてから60分で期限切れになり、ほかの人が借りられるようになります。ダンジョンは日本時間の日付ごとに作り直されます。
+<b>ルール</b> HPは常に16、街に戻ると全快。力尽きるとその探索で拾った素材は失われます。武器の使用回数は攻撃力の2倍で、攻撃を1回当てるごとに1減り、0で壊れます（回復はできません）。武器の貸し出しは最後に街を出入りしてから60分で期限切れになり、ほかの人が借りられるようになります。ダンジョンは日本時間の日付ごとに作り直されます。
 </div>
 </div>
 <script>
@@ -183,10 +183,10 @@ function genFloor(date,f){
   while(stack.length){ const [x,y]=stack[stack.length-1]; const nb=[[2,0],[-2,0],[0,2],[0,-2]].map(([dx,dy])=>[x+dx,y+dy,dx,dy]).filter(([nx,ny])=>nx>=1&&ny>=1&&nx<=lastOdd&&ny<=lastOdd&&m[ny][nx]==='#');
     if(!nb.length){ stack.pop(); continue; } const [nx,ny,dx,dy]=nb[Math.floor(R()*nb.length)]; m[y+dy/2][x+dx/2]='.'; m[ny][nx]='.'; stack.push([nx,ny]); }
   // loops so it is not a pure maze
-  for(let k=0;k<N*N*.06;k++){ const x=1+Math.floor(R()*(N-2)), y=1+Math.floor(R()*(N-2)); if(m[y][x]!=='#'||x>=N-2||y>=N-2) continue;
+  for(let k=0;k<N*N*.09;k++){ const x=1+Math.floor(R()*(N-2)), y=1+Math.floor(R()*(N-2)); if(m[y][x]!=='#'||x>=N-2||y>=N-2) continue;
     if((m[y][x-1]==='.'&&m[y][x+1]==='.'&&m[y-1][x]==='#'&&m[y+1][x]==='#')||(m[y-1][x]==='.'&&m[y+1][x]==='.'&&m[y][x-1]==='#'&&m[y][x+1]==='#')) m[y][x]='.'; }
-  // a few small halls
-  for(let k=0;k<2+f;k++){ const w=3, x0=1+2*Math.floor(R()*((lastOdd-3)/2)), y0=1+2*Math.floor(R()*((lastOdd-3)/2)); for(let y=y0;y<y0+w;y++) for(let x=x0;x<x0+w;x++) if(x<N-1&&y<N-1) m[y][x]='.'; }
+  // many 3x3 rooms so it feels like rooms joined by corridors, not a pure maze
+  for(let k=0;k<Math.round(N*N/45);k++){ const w=3, x0=1+2*Math.floor(R()*((lastOdd-3)/2)), y0=1+2*Math.floor(R()*((lastOdd-3)/2)); for(let y=y0;y<y0+w;y++) for(let x=x0;x<x0+w;x++) if(x<N-1&&y<N-1) m[y][x]='.'; }
   const cells=[]; for(let y=1;y<N-1;y++) for(let x=1;x<N-1;x++) if(m[y][x]==='.') cells.push([x,y]);
   const down=cells[Math.floor(R()*cells.length)];
   const dist=bfs(m,down); let up=down, best=-1; for(const [x,y] of cells){ const d=dist[y][x]; if(d>best){ best=d; up=[x,y]; } }
@@ -226,9 +226,11 @@ function cell(x,y){ const r=trip.grid[y]; return r&&r[x]?r[x]:'#'; }
 function seenKey(){ return trip.date+'-'+trip.floor; }
 function reveal(){ const k=seenKey(); const s=trip.seen[k]||(trip.seen[k]=new Set()); for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) s.add((trip.x+dx)+','+(trip.y+dy)); }
 async function returnTown(reason){
+  const fl=flushUses();
   const bag=trip?trip.bag:{}, dead=reason==='dead'; let st=null, msg='';
   trip=null; B=null; mode='town'; $('c').classList.remove('battle'); syncCtl();
   showDlg('帰還','街へ戻っています…',[]);
+  await fl;
   for(let i=0;i<3&&!st;i++){ try{ st=await rpc('end_trip',{p_token:token,p_bag:bag,p_dead:dead}); }catch(e){ if(e.code!=='network') break; await new Promise(r=>setTimeout(r,1500)); } }
   if(st) applyState(st);
   const got=Object.entries(bag).map(([k,n])=>`${MAT[k].n}×${n}`).join('、');
@@ -261,9 +263,9 @@ function stairsDlg(kind){
 }
 
 /* ================= battle ================= */
-function useWeapon(){ const w=trip&&trip.weapon; if(!w||w.usesLeft<=0) return; w.usesLeft--; const tok=token;
-  const send=n=>rpc('use_weapon',{p_token:tok}).then(r=>{ if(r&&r.used&&trip&&trip.weapon===w) w.usesLeft=Math.min(w.usesLeft,r.left); }).catch(e=>{ if(e.code==='network'&&n<2) setTimeout(()=>send(n+1),1500); }); send(0); }
-function startBattle(){ useWeapon();
+function flushUses(){ if(!B||!B.used) return Promise.resolve(); const n=B.used; B.used=0;
+  const send=k=>rpc('use_weapon',{p_token:token,p_n:n}).catch(e=>{ if(e.code==='network'&&k<2) return new Promise(r=>setTimeout(r,1500)).then(()=>send(k+1)); }); return send(0); }
+function startBattle(){
   const f=trip.floor, E=ENEMY[f], v=Math.random()<.5?0:1, sp=120+f*28, a=rnd(0,TAU);
   B={f,kind:E.kind,name:E.names[v],col:E.cols[v],hp:f*f+(Math.random()<.5?1:0),max:0,x:V.x+V.w/2,y:V.y+V.h/2,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,sp,r:46,timer:COUNTER,cd:0,t:0,flash:0,turn:rnd(.6,1.4),alpha:1,
      cur:{x:V.x+V.w/2,y:V.y+V.h-60},press:false,trail:[],hits:[],over:null,enter:0};
@@ -293,7 +295,8 @@ function release(){
   if(B.cd>0){ B.trail=[]; return; } B.cd=.28;
   const shapes=allShapes(); const hit=shapes.some(s=>hitTest(s,B.x,B.y,B.r*(B.kind==='bat'?.8:1)));
   B.hits.push({shapes,t:.28,hit});
-  if(hit){ const dmg=trip.weapon?trip.weapon.atk:1; B.hp-=dmg; B.flash=.18; B.timer=COUNTER; sfx('hit'); fxBurst(B.x,B.y,'#fff',14);
+  if(hit){ const w=trip.weapon, dmg=w?w.atk:1; B.hp-=dmg;
+    if(w){ w.usesLeft--; B.used=(B.used||0)+1; if(w.usesLeft<=0){ addLog(`${w.name}は壊れてしまった…（素手になった）`,'#ff9a7a'); trip.weapon=null; } } B.flash=.18; B.timer=COUNTER; sfx('hit'); fxBurst(B.x,B.y,'#fff',14);
     if(B.hp<=0) win(); }
   else sfx('miss');
   B.trail=[]; }
@@ -316,7 +319,7 @@ function update(dt){
     if(u>=1){ const st=anim.step; trip.ang=((anim.ta%TAU)+TAU)%TAU; anim=null; if(st) arrived(); if(pendingStep&&mode==='dungeon'&&$('dlg').hidden){ const k=pendingStep; pendingStep=null; tryMove(k); } else pendingStep=null; } }
   if(mode==='dungeon'&&!anim&&$('dlg').hidden){ if(K.fwd) tryMove('fwd'); else if(K.back) tryMove('back'); }
   if(mode==='battle'&&B){ B.t+=dt; B.enter=Math.min(1,B.enter+dt*3); if(B.flash>0) B.flash-=dt; if(B.cd>0) B.cd-=dt; for(const h of B.hits) h.t-=dt; B.hits=B.hits.filter(h=>h.t>0);
-    if(B.over){ B.over.t-=dt; if(B.over.t<=0){ if(B.over.win){ B=null; mode='dungeon'; $('c').classList.remove('battle'); syncCtl(); if(trip.weapon&&trip.weapon.usesLeft<=0){ addLog(`${trip.weapon.name}は壊れてしまった…（素手になった）`,'#ff9a7a'); sfx('dmg'); trip.weapon=null; } } else returnTown('dead'); } return; }
+    if(B.over){ B.over.t-=dt; if(B.over.t<=0){ if(B.over.win){ flushUses(); B=null; mode='dungeon'; $('c').classList.remove('battle'); syncCtl(); } else returnTown('dead'); } return; }
     moveEnemy(dt);
     if(B.press){ B.trail.push({x:B.cur.x,y:B.cur.y}); if(B.trail.length>90) B.trail.shift(); }
     B.timer-=dt; if(B.timer<=0) enemyAttack(); }
@@ -507,7 +510,7 @@ async function forge(nm){
   showDlg('武器が完成した！',`「${w.name}」\n攻撃力 ${w.atk}　使用回数 ${w.usesMax}${Object.keys(w.gems).length?`\n効果：${Object.keys(w.gems).map(k=>MAT[k].fx+(w.gems[k]>1?'×'+w.gems[k]:'')).join('・')}`:''}\n\n武器庫に納められ、街のみんなが借りられるようになった。`,[['武器庫を見る',()=>{ hideDlg(); townTab='armory'; renderTabs(); renderPane(); }],['閉じる',()=>{ hideDlg(); renderPane(); }]]);
 }
 async function renderArmory(p){
-  p.append(h('h2',{},'武器庫'),h('p',{class:'note'},'街の共有財産。同じ武器を借りられるのは一度にひとりだけ（作った本人でも、貸し出し中なら借りられない）。武器は戦闘1回ごとに使用回数が1減り、0になると壊れる。壊れた武器は3日間だけここに残る。'));
+  p.append(h('h2',{},'武器庫'),h('p',{class:'note'},'街の共有財産。同じ武器を借りられるのは一度にひとりだけ（作った本人でも、貸し出し中なら借りられない）。武器は攻撃を1回当てるごとに使用回数が1減り、0になると壊れる。壊れた武器は3日間だけここに残る。'));
   const mw=myWeapon(); if(mw) p.append(h('div',{class:'row',style:'margin-bottom:.6em'},h('span',{},`借りている武器：${mw.name}`),h('button',{onclick:()=>giveBack()},'返却する')));
   if(!weapons.length){ p.append(h('p',{},'まだ武器がありません。工房で最初の一本を打ちましょう。')); return; }
   const nm=(id,n)=>!id?'名もなき鍛冶師':id===uid?'あなた':(n||'街の誰か');
