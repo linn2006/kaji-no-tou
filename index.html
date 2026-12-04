@@ -153,6 +153,8 @@ function errMsg(e){ return e&&e.code==='network'?'サーバーにつながりま
 function cleanWeapon(d){ if(!d) return null; const gems={}; for(const k of GEM.map(x=>x.k)){ const n=+(d.gems&&d.gems[k])||0; if(n>0) gems[k]=Math.min(3,Math.floor(n)); }
   return {id:String(d.id),name:String(d.name||'無銘').slice(0,16),atk:clamp(Math.floor(+d.atk||1),1,999),gems,metal:!!d.metal,maker:d.maker||null,makerName:String(d.maker_name||'').slice(0,12),renter:d.renter||null,renterName:String(d.renter_name||'').slice(0,12),until:d.rent_until?Date.parse(d.rent_until):0,usesMax:Math.max(0,Math.floor(+d.uses_max||0)),usesLeft:Math.max(0,Math.floor(+d.uses_left||0)),brokenAt:d.broken_at?Date.parse(d.broken_at):0,brokenBy:d.broken_by||null,brokenByName:String(d.broken_by_name||'').slice(0,12)}; }
 const isFree=w=>!w.brokenAt&&(!w.renter||w.until<Date.now());
+function reachedFloor(){ return me&&me.today===today()?clamp(Math.floor(+me.reached||1),1,TOP):1; }
+function markReached(f){ if(!me||f<=reachedFloor()) return; me.reached=f; rpc('reach_floor',{p_token:token,p_floor:f}).catch(()=>{}); }
 function applyState(st){ if(!st) return; me=st; uid=st.id; serverToday=st.today||serverToday; S={mats:Object.assign({},st.mats||{}),rented:st.rented||null}; myW=st.weapon?cleanWeapon(st.weapon):null; }
 function myWeapon(){ return S.rented?myW:null; }
 async function refreshWeapons(){ try{ const since=encodeURIComponent(new Date(Date.now()-3*864e5).toISOString()); const rows=await api(`weapons?select=*&or=(broken_at.is.null,broken_at.gt.${since})&order=created_at.desc&limit=300`); weapons=rows.map(cleanWeapon).filter(Boolean); online=true; if(mode==='town'&&townTab==='armory'&&$('dlg').hidden) renderPane(); }catch(e){} }
@@ -212,12 +214,13 @@ function toast(s){ addLog(s,'#ffd9a8'); toastMsg={s,t:3.2}; }
 let toastMsg=null;
 function bagAdd(bag,k,n){ bag[k]=(bag[k]||0)+(n||1); }
 
-async function enterDungeon(){
+async function enterDungeon(start){
+  start=clamp(Math.floor(start||1),1,TOP);
   showDlg('塔の入口','塔へ向かっています…',[]);
   try{ applyState(await rpc('start_trip',{p_token:token})); }catch(e){ showDlg('出発できません',errMsg(e),[['閉じる',hideDlg]]); return; }
-  const w=myWeapon(), date=today(); const map=await loadFloor(date,1); hideDlg();
-  trip={date,hp:HPMAX,floor:1,bag:{},weapon:w?{...w}:null,kills:0,seen:{}};
-  setFloor(map,'down'); mode='dungeon'; $('town').hidden=true; syncCtl(); addLog(`${date} の塔 1階。${w?`装備：${w.name}（攻撃力${w.atk}）`:'武器なし：素手（攻撃力1）'}`); sfx('stairs');
+  const w=myWeapon(), date=today(); if(start>reachedFloor()) start=1; const map=await loadFloor(date,start); hideDlg();
+  trip={date,hp:HPMAX,floor:start,bag:{},weapon:w?{...w}:null,kills:0,seen:{}};
+  setFloor(map,'down'); mode='dungeon'; $('town').hidden=true; syncCtl(); addLog(`${date} の塔 ${start}階。${w?`装備：${w.name}（攻撃力${w.atk}）`:'武器なし：素手（攻撃力1）'}`); sfx('stairs');
 }
 function setFloor(map,arrive){ trip.map=map; trip.floor=map.floor; trip.grid=map.rows; const p=arrive==='up'&&map.up?map.up:map.down; trip.x=p[0]; trip.y=p[1];
   trip.dir=0; for(let d=0;d<4;d++){ const [dx,dy]=DIRS[d]; if(cell(trip.x+dx,trip.y+dy)!=='#'){ trip.dir=d; break; } }
@@ -258,7 +261,7 @@ function arrived(){
 }
 function stairsDlg(kind){
   const f=trip.floor;
-  if(kind==='up') showDlg(`${f}階　上り階段`,`${f+1}階へ上りますか？\nここから街へ帰ることもできます。`,[[`${f+1}階へ上る`,async()=>{ hideDlg(); showDlg('階段','上っています…',[]); const m=await loadFloor(trip.date,f+1); hideDlg(); setFloor(m,'down'); sfx('stairs'); addLog(`${f+1}階に着いた。${f+1===TOP?'ここが最上階だ。':''}`); }],['街へ帰る',()=>{ hideDlg(); returnTown('ok'); }],['やめる',hideDlg]]);
+  if(kind==='up') showDlg(`${f}階　上り階段`,`${f+1}階へ上りますか？\nここから街へ帰ることもできます。`,[[`${f+1}階へ上る`,async()=>{ hideDlg(); showDlg('階段','上っています…',[]); const m=await loadFloor(trip.date,f+1); hideDlg(); setFloor(m,'down'); markReached(f+1); sfx('stairs'); addLog(`${f+1}階に着いた。${f+1===TOP?'ここが最上階だ。':''}`); }],['街へ帰る',()=>{ hideDlg(); returnTown('ok'); }],['やめる',hideDlg]]);
   else showDlg(`${f}階　下り階段`,f===1?'塔の出口です。街へ帰りますか？':`${f-1}階へ下りますか？\nここから街へ帰ることもできます。`,f===1?[['街へ帰る',()=>{ hideDlg(); returnTown('ok'); }],['やめる',hideDlg]]:[[`${f-1}階へ下りる`,async()=>{ hideDlg(); const m=await loadFloor(trip.date,f-1); setFloor(m,'up'); sfx('stairs'); addLog(`${f-1}階に下りた。`); }],['街へ帰る',()=>{ hideDlg(); returnTown('ok'); }],['やめる',hideDlg]]);
 }
 
@@ -468,7 +471,9 @@ async function renderPane(){
       h('p',{},'夜ごとに姿を変える塔。上るほど魔物は硬く、落とす金属は上等になる。'),
       h('p',{},'装備：',h('span',{class:'big'},mw?`${mw.name}（攻撃力${mw.atk}・残り${mw.usesLeft}/${mw.usesMax}回）`:'なし（素手・攻撃力1）')),
       mw?h('p',{class:'note'},'レンタル中の武器は、街に戻るか塔に入るたびに期限が60分延びます。'):h('p',{class:'note'},'武器庫で武器を借りると強くなれます。'),
-      h('div',{class:'row'},h('button',{class:'hot',onclick:()=>enterDungeon()},'塔へ向かう（1階から）')),
+      h('div',{class:'row'},h('button',{class:'hot',onclick:()=>enterDungeon(1)},'塔へ向かう（1階から）')),
+      reachedFloor()>1?h('div',{style:'margin-top:.6em'},h('p',{class:'note',style:'margin:.2em 0'},`今日たどり着いた階へは直通で行けます（今日の最高：${reachedFloor()}階）`),
+        h('div',{class:'row'},...Array.from({length:reachedFloor()-1},(_,i)=>i+2).map(f=>h('button',{onclick:()=>enterDungeon(f)},`${f}階へ`)))):null,
       h('h2',{style:'margin-top:1em'},'塔のしくみ'),
       h('p',{class:'note'},`全${TOP}階。広さは1階が20×20マスで、1階上がるごとに6マス広がる。日本時間の日付が変わると作り直される。魔物のHPは「階数の2乗」か、それに1足した値、反撃のダメージは「階数÷2（切り捨て）＋1」。倒すと必ず金属を落とし、5%で宝石も落とす。`),
       h('h2',{style:'margin-top:1em'},'あなた'),
