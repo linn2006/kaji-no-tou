@@ -120,9 +120,9 @@ function fit(){ const d=Math.min(2,devicePixelRatio||1); cv.width=W*d; cv.height
 fit(); addEventListener('resize',fit);
 
 /* ================= materials & rules ================= */
-const MET=[{k:'m1',n:'銅鉱石',rank:1,c:'#d0844a'},{k:'m2',n:'鉄鉱石',rank:2,c:'#9aa4b4'},{k:'m3',n:'銀鉱石',rank:3,c:'#e6edf6'},{k:'m4',n:'ミスリル',rank:4,c:'#7ff0de'}];
+const MET=[{k:'m1',n:'銅鉱石',rank:1,c:'#d0844a'},{k:'m2',n:'鉄鉱石',rank:2,c:'#9aa4b4'},{k:'m3',n:'銀鉱石',rank:3,c:'#e6edf6'},{k:'m4',n:'ミスリル',rank:4,c:'#7ff0de'},{k:'m5',n:'オリハルコン',rank:5,c:'#ffd447',hidden:true,fx:'全画面'}];
 const GEM=[{k:'ruby',n:'ルビー',c:'#ff3a5a',fx:'大十字',d:'照準が大きな十字になる'},{k:'emerald',n:'エメラルド',c:'#34e08a',fx:'大円',d:'照準がすごく大きな円になる'},{k:'sapphire',n:'サファイア',c:'#3a7cff',fx:'軌跡',d:'押してから離すまでの軌跡も当たり判定'},{k:'diamond',n:'ダイア',c:'#dff6ff',fx:'衛星',d:'照準のまわりを光の玉が回る'},{k:'amber',n:'琥珀',c:'#ffa424',fx:'分身',d:'画面の反対側にもう一つ照準が出る'}];
-const METAL_ATK={m1:[1,3],m2:[4,12],m3:[9,27],m4:[10,34]};
+const METAL_ATK={m1:[1,3],m2:[4,12],m3:[9,27],m4:[10,34],m5:[1,40]}, RARE_RATE=.01;
 const MAT=Object.fromEntries([...MET,...GEM].map(m=>[m.k,m]));
 const metalFor=f=>f<=3?'m1':f<=6?'m2':f<=9?'m3':'m4';
 const HPMAX=16, TOP=10,
@@ -287,6 +287,7 @@ function aimShapes(cx,cy){
   const w=trip.weapon, gm=w?w.gems:{}, base=w&&w.metal?20:13, out=[{t:'c',x:cx,y:cy,r:base}];
   if(gm.ruby){ const L=150+60*(gm.ruby-1), th=16+6*(gm.ruby-1); out.push({t:'r',x:cx-L,y:cy-th/2,w:L*2,h:th},{t:'r',x:cx-th/2,y:cy-L,w:th,h:L*2}); }
   if(gm.emerald) out.push({t:'c',x:cx,y:cy,r:90+40*(gm.emerald-1),big:1});
+  if(w&&w.mats&&w.mats.includes('m5')) out.push({t:'r',x:V.x,y:V.y,w:V.w,h:V.h,full:1});
   if(gm.diamond){ const n=4*gm.diamond; for(let i=0;i<n;i++){ const a=T*2.4+i*TAU/n; out.push({t:'c',x:cx+Math.cos(a)*78,y:cy+Math.sin(a)*78,r:22,sat:1}); } }
   return out;
 }
@@ -294,7 +295,7 @@ function allShapes(){
   const w=trip.weapon, gm=w?w.gems:{}; const c=B.cur; let list=aimShapes(c.x,c.y);
   if(gm.sapphire&&B.trail.length>1){ const r=(w.metal?20:13)+4*(gm.sapphire-1); for(let i=1;i<B.trail.length;i++){ const a=B.trail[i-1], b=B.trail[i]; list.push({t:'s',x1:a.x,y1:a.y,x2:b.x,y2:b.y,r}); } }
   if(gm.amber){ const cx=V.x+V.w/2, cy=V.y+V.h/2; const mir=[[(x,y)=>[2*cx-x,2*cy-y]]]; if(gm.amber>=2) mir.push([(x,y)=>[2*cx-x,y]],[(x,y)=>[x,2*cy-y]]);
-    const extra=[]; for(const [fn] of mir) for(const s of list){ if(s.t==='c'){ const [x,y]=fn(s.x,s.y); extra.push({...s,x,y,mir:1}); } else if(s.t==='r'){ const [x1,y1]=fn(s.x,s.y), [x2,y2]=fn(s.x+s.w,s.y+s.h); extra.push({t:'r',x:Math.min(x1,x2),y:Math.min(y1,y2),w:Math.abs(x2-x1),h:Math.abs(y2-y1),mir:1}); } else { const [a,b]=fn(s.x1,s.y1), [c2,d]=fn(s.x2,s.y2); extra.push({...s,x1:a,y1:b,x2:c2,y2:d,mir:1}); } }
+    const extra=[]; for(const [fn] of mir) for(const s of list){ if(s.full) continue; if(s.t==='c'){ const [x,y]=fn(s.x,s.y); extra.push({...s,x,y,mir:1}); } else if(s.t==='r'){ const [x1,y1]=fn(s.x,s.y), [x2,y2]=fn(s.x+s.w,s.y+s.h); extra.push({t:'r',x:Math.min(x1,x2),y:Math.min(y1,y2),w:Math.abs(x2-x1),h:Math.abs(y2-y1),mir:1}); } else { const [a,b]=fn(s.x1,s.y1), [c2,d]=fn(s.x2,s.y2); extra.push({...s,x1:a,y1:b,x2:c2,y2:d,mir:1}); } }
     list=list.concat(extra); }
   return list;
 }
@@ -314,6 +315,7 @@ function release(){
   B.trail=[]; }
 function win(){
   B.hp=0; B.over={win:true,t:1.6}; trip.kills++; const met=metalFor(B.f); bagAdd(trip.bag,met); let drop=MAT[met].n;
+  if(B.f===TOP&&Math.random()<RARE_RATE){ bagAdd(trip.bag,'m5'); drop+=`と${MAT.m5.n}`; sfx('gem'); fxBurst(B.x,B.y,MAT.m5.c,60); }
   if(Math.random()<GEM_RATE){ const gk=GEM[Math.floor(Math.random()*GEM.length)].k; bagAdd(trip.bag,gk); drop+=`と${MAT[gk].n}`; sfx('gem'); }
   else sfx('win');
   addLog(`${B.name}をたおした！ ${drop}を手に入れた。`,'#ffe08a'); fxBurst(B.x,B.y,B.col[0],40); }
@@ -407,6 +409,7 @@ function drawAim(){
   g.save(); g.lineWidth=2;
   for(const s of list){ g.strokeStyle=s.mir?'rgba(255,170,60,.85)':s.sat?'rgba(220,245,255,.95)':s.big?'rgba(80,230,140,.8)':pressCol; g.fillStyle=s.big?'rgba(80,230,140,.08)':s.sat?'rgba(220,245,255,.25)':'rgba(255,255,255,.06)';
     if(s.t==='c'){ g.beginPath(); g.arc(s.x,s.y,s.r,0,TAU); g.fill(); g.stroke(); }
+    else if(s.t==='r'&&s.full){ g.strokeStyle=`rgba(255,212,71,${.45+.25*Math.sin(T*5)})`; g.lineWidth=4; g.strokeRect(s.x+3,s.y+3,s.w-6,s.h-6); g.lineWidth=2; }
     else if(s.t==='r'){ g.fillStyle='rgba(255,60,90,.16)'; g.strokeStyle=s.mir?'rgba(255,170,60,.7)':'rgba(255,90,110,.85)'; g.fillRect(s.x,s.y,s.w,s.h); g.strokeRect(s.x,s.y,s.w,s.h); }
     else { g.strokeStyle=s.mir?'rgba(255,170,60,.5)':'rgba(90,150,255,.55)'; g.lineWidth=s.r*2; g.lineCap='round'; g.beginPath(); g.moveTo(s.x1,s.y1); g.lineTo(s.x2,s.y2); g.stroke(); g.lineWidth=2; } }
   g.fillStyle=pressCol; g.fillRect(B.cur.x-1,B.cur.y-1,2,2);
@@ -480,7 +483,7 @@ function h(tag,attrs,...kids){ const e=document.createElement(tag); for(const [k
 function matChip(k,n,onclick,dis){ const m=MAT[k]; const b=h('button',{class:'mat',onclick},h('i',{style:`background:${m.c}`}),h('b',{},m.n),h('span',{},'×'+n)); if(dis) b.disabled=true; return b; }
 function matList(w){ let l=w.mats&&w.mats.length?w.mats.slice():[...Object.entries(w.gems).flatMap(([k,n])=>Array(n).fill(k)),...(w.metal?['m1']:[])];
   return l.sort((a,b)=>(!!MAT[a].rank-!!MAT[b].rank)); }
-const matLabel=k=>MAT[k].rank?'金属':MAT[k].fx;
+const matLabel=k=>MAT[k].hidden?MAT[k].fx:MAT[k].rank?'金属':MAT[k].fx;
 function gemTags(w){ const f=document.createDocumentFragment(); const l=matList(w); for(const k of l) f.append(h('span',{class:'tag',style:`background:${MAT[k].c}`,title:MAT[k].n},matLabel(k))); if(!l.length) f.append(h('span',{class:'tag',style:'background:#9aa4b4'},'—')); return f; }
 async function renderPane(){
   const p=$('pane'); if(!p||mode!=='town') return; p.textContent='';
@@ -508,7 +511,7 @@ function tab_store(p){ if(townTab!=='store') return false;
   const g2=h('div',{class:'mats'}); let any=false; for(const k of Object.keys(MAT)){ const n=S.mats[k]||0; if(!n) continue; any=true; g2.append(matChip(k,n,null)); }
   p.append(any?g2:h('p',{},'まだ素材がありません。塔で魔物を倒しましょう。'));
   p.append(h('h2',{style:'margin-top:1em'},'素材の性質'));
-  for(const m of MET) p.append(h('p',{class:'note',style:'margin:.2em 0'},`${m.n}（ランク${m.rank}・${m.rank===1?'1〜3階':m.rank===2?'4〜6階':m.rank===3?'7〜9階':'10階'}）：1つごとに攻撃力＋${METAL_ATK[m.k][0]}〜${METAL_ATK[m.k][1]}`));
+  for(const m of MET.filter(x=>!x.hidden)) p.append(h('p',{class:'note',style:'margin:.2em 0'},`${m.n}（ランク${m.rank}・${m.rank===1?'1〜3階':m.rank===2?'4〜6階':m.rank===3?'7〜9階':'10階'}）：1つごとに攻撃力＋${METAL_ATK[m.k][0]}〜${METAL_ATK[m.k][1]}`));
   for(const m of GEM) p.append(h('p',{class:'note',style:'margin:.2em 0'},`${m.n}：攻撃力＋10〜20、${m.d}`));
   return true; }
 function renderForge(p){
@@ -517,7 +520,7 @@ function renderForge(p){
   const slots=h('div',{class:'slots'}); for(let i=0;i<3;i++){ const k=craftSel[i]; const s=h('div',{class:'slot'+(k?' on':''),title:k?'クリックで外す':''}, k?h('i',{style:`width:1em;height:1em;border-radius:3px;background:${MAT[k].c}`}):'',k?MAT[k].n:'空き'); if(k) s.onclick=()=>{ craftSel.splice(i,1); renderPane(); }; slots.append(s); }
   p.append(slots);
   let lo=0,hi=0; for(const k of craftSel){ const m=MAT[k]; if(m.rank){ lo+=METAL_ATK[k][0]; hi+=METAL_ATK[k][1]; } else { lo+=10; hi+=20; } }
-  const gemsIn=craftSel.filter(k=>!MAT[k].rank);
+  const gemsIn=craftSel.filter(k=>!MAT[k].rank||MAT[k].hidden);
   p.append(h('p',{},craftSel.length?`攻撃力 ${lo}〜${hi}${gemsIn.length?`　効果：${[...new Set(gemsIn)].map(k=>MAT[k].fx).join('・')}`:''}${craftSel.some(k=>MAT[k].rank)?'　（金属入り：照準が少し広い）':''}`:'下の素材をクリックして入れてください。'));
   const name=h('input',{type:'text',maxlength:'16',placeholder:'武器の名前（空白なら「無銘」）','aria-label':'武器の名前'});
   const btn=h('button',{class:'hot',onclick:()=>forge(name.value)},'鍛える'); if(craftSel.length<3||!canWrite) btn.disabled=true;
