@@ -59,6 +59,8 @@ input[type=text]:focus,button:focus-visible{outline:2px solid var(--fire);outlin
 .wlist{display:flex;flex-direction:column;gap:.5em}
 .wp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.2em .8em;background:#17192f;border:1px solid #2f3154;border-radius:8px;padding:.6em .8em}
 .wp.mine{border-color:var(--fire)}
+.wp.broken{opacity:.5;border-style:dashed}
+.wp.broken .nm{text-decoration:line-through}
 .wp .nm{font-size:1.1em;color:#fff}
 .wp .at{color:#ffd9a8;text-align:right;white-space:nowrap}
 .wp .meta{color:var(--dim);font-size:.85em}
@@ -103,7 +105,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(
 <div class="help">
 <b>探索</b> <kbd>↑</kbd><kbd>W</kbd> 前進　<kbd>↓</kbd><kbd>S</kbd> 後退　<kbd>←</kbd><kbd>A</kbd> / <kbd>→</kbd><kbd>D</kbd> 向きを変える。階段のマスに乗ると上り下りや帰還を選べます。<br>
 <b>戦闘</b> 動き回る魔物に照準を重ね、<b>ボタンを離した瞬間</b>に重なっていれば命中。2秒以内に当てられないと反撃を受けます。<br>
-<b>ルール</b> HPは常に16、街に戻ると全快。力尽きるとその探索で拾った素材は失われます。武器の貸し出しは最後に街を出入りしてから60分で期限切れになり、ほかの人が借りられるようになります。ダンジョンは日本時間の日付ごとに作り直されます。
+<b>ルール</b> HPは常に16、街に戻ると全快。力尽きるとその探索で拾った素材は失われます。武器の使用回数は攻撃力の2倍で、戦闘1回ごとに1減り、0で壊れます（回復はできません）。武器の貸し出しは最後に街を出入りしてから60分で期限切れになり、ほかの人が借りられるようになります。ダンジョンは日本時間の日付ごとに作り直されます。
 </div>
 </div>
 <script>
@@ -143,17 +145,17 @@ const SB_URL='https://ttzyklxllxdjhwtwsarq.supabase.co', SB_KEY='sb_publishable_
 let S={mats:{},rented:null}, me=null, myW=null, weapons=[], token=null, online=false, canWrite=true, uid=null, serverToday=null, pollT=null, busy=false;
 const LS={get(k,d){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(e){ return d; } },set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} },del(k){ try{ localStorage.removeItem(k); }catch(e){} }};
 function today(){ return serverToday||new Date(Date.now()+9*3600e3).toISOString().slice(0,10); }
-const ERR={busy:'その武器はほかの人が使用中です',already_renting:'先に今の武器を返却してください',not_enough:'素材が足りません',need_three:'素材を3つ選んでください',bad_material:'その素材は使えません',unknown_player:'冒険者の記録が見つかりません',bad_map:'地図を保存できませんでした'};
+const ERR={broken:'その武器は壊れています',busy:'その武器はほかの人が使用中です',already_renting:'先に今の武器を返却してください',not_enough:'素材が足りません',need_three:'素材を3つ選んでください',bad_material:'その素材は使えません',unknown_player:'冒険者の記録が見つかりません',bad_map:'地図を保存できませんでした'};
 async function api(path,opt){ let r; try{ r=await fetch(SB_URL+'/rest/v1/'+path,Object.assign({headers:{apikey:SB_KEY,'Content-Type':'application/json'}},opt||{})); }catch(e){ throw {code:'network'}; }
   const j=await r.json().catch(()=>null); if(!r.ok){ const m=(j&&j.message)||''; throw {code:ERR[m]?m:'http_'+r.status,msg:ERR[m]||`サーバーでエラーが起きました（${r.status}）`}; } return j; }
 const rpc=(fn,args)=>api('rpc/'+fn,{method:'POST',body:JSON.stringify(args)});
 function errMsg(e){ return e&&e.code==='network'?'サーバーにつながりません。通信状態を確かめて、もう一度試してください。':(e&&e.msg)||'エラーが起きました'; }
 function cleanWeapon(d){ if(!d) return null; const gems={}; for(const k of GEM.map(x=>x.k)){ const n=+(d.gems&&d.gems[k])||0; if(n>0) gems[k]=Math.min(3,Math.floor(n)); }
-  return {id:String(d.id),name:String(d.name||'無銘').slice(0,16),atk:clamp(Math.floor(+d.atk||1),1,999),gems,metal:!!d.metal,maker:d.maker||null,makerName:String(d.maker_name||'').slice(0,12),renter:d.renter||null,renterName:String(d.renter_name||'').slice(0,12),until:d.rent_until?Date.parse(d.rent_until):0}; }
-const isFree=w=>!w.renter||w.until<Date.now();
+  return {id:String(d.id),name:String(d.name||'無銘').slice(0,16),atk:clamp(Math.floor(+d.atk||1),1,999),gems,metal:!!d.metal,maker:d.maker||null,makerName:String(d.maker_name||'').slice(0,12),renter:d.renter||null,renterName:String(d.renter_name||'').slice(0,12),until:d.rent_until?Date.parse(d.rent_until):0,usesMax:Math.max(0,Math.floor(+d.uses_max||0)),usesLeft:Math.max(0,Math.floor(+d.uses_left||0)),brokenAt:d.broken_at?Date.parse(d.broken_at):0,brokenBy:d.broken_by||null,brokenByName:String(d.broken_by_name||'').slice(0,12)}; }
+const isFree=w=>!w.brokenAt&&(!w.renter||w.until<Date.now());
 function applyState(st){ if(!st) return; me=st; uid=st.id; serverToday=st.today||serverToday; S={mats:Object.assign({},st.mats||{}),rented:st.rented||null}; myW=st.weapon?cleanWeapon(st.weapon):null; }
 function myWeapon(){ return S.rented?myW:null; }
-async function refreshWeapons(){ try{ const rows=await api('weapons?select=*&order=created_at.desc&limit=300'); weapons=rows.map(cleanWeapon).filter(Boolean); online=true; if(mode==='town'&&townTab==='armory'&&$('dlg').hidden) renderPane(); }catch(e){} }
+async function refreshWeapons(){ try{ const since=encodeURIComponent(new Date(Date.now()-3*864e5).toISOString()); const rows=await api(`weapons?select=*&or=(broken_at.is.null,broken_at.gt.${since})&order=created_at.desc&limit=300`); weapons=rows.map(cleanWeapon).filter(Boolean); online=true; if(mode==='town'&&townTab==='armory'&&$('dlg').hidden) renderPane(); }catch(e){} }
 async function initNet(){
   token=LS.get('kaji_token',null);
   if(token){ try{ applyState(await rpc('get_state',{p_token:token})); online=true; }catch(e){ if(e.code==='unknown_player'){ token=null; LS.del('kaji_token'); } } }
@@ -259,7 +261,9 @@ function stairsDlg(kind){
 }
 
 /* ================= battle ================= */
-function startBattle(){
+function useWeapon(){ const w=trip&&trip.weapon; if(!w||w.usesLeft<=0) return; w.usesLeft--; const tok=token;
+  const send=n=>rpc('use_weapon',{p_token:tok}).then(r=>{ if(r&&r.used&&trip&&trip.weapon===w) w.usesLeft=Math.min(w.usesLeft,r.left); }).catch(e=>{ if(e.code==='network'&&n<2) setTimeout(()=>send(n+1),1500); }); send(0); }
+function startBattle(){ useWeapon();
   const f=trip.floor, E=ENEMY[f], v=Math.random()<.5?0:1, sp=120+f*28, a=rnd(0,TAU);
   B={f,kind:E.kind,name:E.names[v],col:E.cols[v],hp:f*f+(Math.random()<.5?1:0),max:0,x:V.x+V.w/2,y:V.y+V.h/2,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,sp,r:46,timer:COUNTER,cd:0,t:0,flash:0,turn:rnd(.6,1.4),alpha:1,
      cur:{x:V.x+V.w/2,y:V.y+V.h-60},press:false,trail:[],hits:[],over:null,enter:0};
@@ -312,7 +316,7 @@ function update(dt){
     if(u>=1){ const st=anim.step; trip.ang=((anim.ta%TAU)+TAU)%TAU; anim=null; if(st) arrived(); if(pendingStep&&mode==='dungeon'&&$('dlg').hidden){ const k=pendingStep; pendingStep=null; tryMove(k); } else pendingStep=null; } }
   if(mode==='dungeon'&&!anim&&$('dlg').hidden){ if(K.fwd) tryMove('fwd'); else if(K.back) tryMove('back'); }
   if(mode==='battle'&&B){ B.t+=dt; B.enter=Math.min(1,B.enter+dt*3); if(B.flash>0) B.flash-=dt; if(B.cd>0) B.cd-=dt; for(const h of B.hits) h.t-=dt; B.hits=B.hits.filter(h=>h.t>0);
-    if(B.over){ B.over.t-=dt; if(B.over.t<=0){ if(B.over.win){ B=null; mode='dungeon'; $('c').classList.remove('battle'); syncCtl(); } else returnTown('dead'); } return; }
+    if(B.over){ B.over.t-=dt; if(B.over.t<=0){ if(B.over.win){ B=null; mode='dungeon'; $('c').classList.remove('battle'); syncCtl(); if(trip.weapon&&trip.weapon.usesLeft<=0){ addLog(`${trip.weapon.name}は壊れてしまった…（素手になった）`,'#ff9a7a'); sfx('dmg'); trip.weapon=null; } } else returnTown('dead'); } return; }
     moveEnemy(dt);
     if(B.press){ B.trail.push({x:B.cur.x,y:B.cur.y}); if(B.trail.length>90) B.trail.shift(); }
     B.timer-=dt; if(B.timer<=0) enemyAttack(); }
@@ -402,7 +406,7 @@ function drawHUD(){
   panel(X-4,12,290,576);
   txt(`塔 ${trip.floor}階`,X+10,44,'#ffd9a8',24); txt(`${trip.date}　向き：${DIRN[trip.dir]}`,X+10,66,'#9a94a8',13);
   txt('HP',X+10,96,'#ece6d6',15); for(let i=0;i<HPMAX;i++){ g.fillStyle=i<trip.hp?(trip.hp<=4?'#ff5a4a':'#ff8a2a'):'#2a2a40'; g.fillRect(X+40+i*12.4,82,9.5,16); } txt(`${trip.hp}/${HPMAX}`,X+272,96,'#ece6d6',13,'right');
-  txt(w?w.name:'素手',X+10,126,'#fff',17); txt(`攻撃力 ${w?w.atk:1}`,X+272,126,'#ffd9a8',15,'right');
+  txt(w?w.name:'素手',X+10,126,'#fff',17); if(w) txt(`残り${w.usesLeft}/${w.usesMax}回`,X+272,147,w.usesLeft<=3?'#ff7a6a':'#9a94a8',12,'right'); txt(`攻撃力 ${w?w.atk:1}`,X+272,126,'#ffd9a8',15,'right');
   if(w){ Object.keys(w.gems).forEach((gmk,i)=>{ const m=MAT[gmk], gx=X+10+(i%4)*68, gy=136+Math.floor(i/4)*0; if(i>=4) return; g.fillStyle=m.c; g.fillRect(gx,gy,12,12); txt(`${m.fx}${w.gems[gmk]>1?'×'+w.gems[gmk]:''}`,gx+16,gy+11,'#d8d0c0',12); }); if(Object.keys(w.gems).length>4){ const k5=Object.keys(w.gems)[4]; txt('他'+(Object.keys(w.gems).length-4),X+278,147,'#d8d0c0',12,'right'); } if(!Object.keys(w.gems).length) txt(w.metal?'金属武器：照準が少し広い':'',X+10,147,'#9a94a8',12); }
   // automap (window around player)
   const MX=X+10, MY=160, R=10, cs=12.6; g.fillStyle='#06070f'; g.fillRect(MX,MY,cs*(2*R+1),cs*(2*R+1));
@@ -459,7 +463,7 @@ async function renderPane(){
   if(townTab==='plaza'){
     p.append(h('h2',{},'広場'),
       h('p',{},'夜ごとに姿を変える塔。上るほど魔物は硬く、落とす金属は上等になる。'),
-      h('p',{},'装備：',h('span',{class:'big'},mw?`${mw.name}（攻撃力${mw.atk}）`:'なし（素手・攻撃力1）')),
+      h('p',{},'装備：',h('span',{class:'big'},mw?`${mw.name}（攻撃力${mw.atk}・残り${mw.usesLeft}/${mw.usesMax}回）`:'なし（素手・攻撃力1）')),
       mw?h('p',{class:'note'},'レンタル中の武器は、街に戻るか塔に入るたびに期限が60分延びます。'):h('p',{class:'note'},'武器庫で武器を借りると強くなれます。'),
       h('div',{class:'row'},h('button',{class:'hot',onclick:()=>enterDungeon()},'塔へ向かう（1階から）')),
       h('h2',{style:'margin-top:1em'},'塔のしくみ'),
@@ -473,7 +477,7 @@ async function renderPane(){
   else if(townTab==='armory') await renderArmory(p);
 }
 function tab_store(p){ if(townTab!=='store') return false;
-  p.append(h('h2',{},'倉庫'),h('p',{class:'note'},'持ち帰った素材。工房で3つ選ぶと武器になります。'));
+  p.append(h('h2',{},'倉庫'),h('p',{class:'note'},'持ち帰った素材。工房で3つ選ぶと武器になります（使用回数は攻撃力の2倍）。'));
   const g2=h('div',{class:'mats'}); let any=false; for(const k of Object.keys(MAT)){ const n=S.mats[k]||0; if(!n) continue; any=true; g2.append(matChip(k,n,null)); }
   p.append(any?g2:h('p',{},'まだ素材がありません。塔で魔物を倒しましょう。'));
   p.append(h('h2',{style:'margin-top:1em'},'素材の性質'));
@@ -500,20 +504,24 @@ async function forge(nm){
   if(craftSel.length<3||busy) return; busy=true; let r;
   try{ r=await rpc('craft',{p_token:token,p_mats:craftSel,p_name:nm||''}); }catch(e){ busy=false; showDlg('武器を作れませんでした',errMsg(e)+'\n素材は減っていません。',[['閉じる',hideDlg]]); return; }
   busy=false; applyState(r.state); craftSel=[]; sfx('forge'); const w=cleanWeapon(r.weapon); await refreshWeapons();
-  showDlg('武器が完成した！',`「${w.name}」\n攻撃力 ${w.atk}${Object.keys(w.gems).length?`\n効果：${Object.keys(w.gems).map(k=>MAT[k].fx+(w.gems[k]>1?'×'+w.gems[k]:'')).join('・')}`:''}\n\n武器庫に納められ、街のみんなが借りられるようになった。`,[['武器庫を見る',()=>{ hideDlg(); townTab='armory'; renderTabs(); renderPane(); }],['閉じる',()=>{ hideDlg(); renderPane(); }]]);
+  showDlg('武器が完成した！',`「${w.name}」\n攻撃力 ${w.atk}　使用回数 ${w.usesMax}${Object.keys(w.gems).length?`\n効果：${Object.keys(w.gems).map(k=>MAT[k].fx+(w.gems[k]>1?'×'+w.gems[k]:'')).join('・')}`:''}\n\n武器庫に納められ、街のみんなが借りられるようになった。`,[['武器庫を見る',()=>{ hideDlg(); townTab='armory'; renderTabs(); renderPane(); }],['閉じる',()=>{ hideDlg(); renderPane(); }]]);
 }
 async function renderArmory(p){
-  p.append(h('h2',{},'武器庫'),h('p',{class:'note'},'街の共有財産。同じ武器を借りられるのは一度にひとりだけ（作った本人でも、貸し出し中なら借りられない）。'));
+  p.append(h('h2',{},'武器庫'),h('p',{class:'note'},'街の共有財産。同じ武器を借りられるのは一度にひとりだけ（作った本人でも、貸し出し中なら借りられない）。武器は戦闘1回ごとに使用回数が1減り、0になると壊れる。壊れた武器は3日間だけここに残る。'));
   const mw=myWeapon(); if(mw) p.append(h('div',{class:'row',style:'margin-bottom:.6em'},h('span',{},`借りている武器：${mw.name}`),h('button',{onclick:()=>giveBack()},'返却する')));
   if(!weapons.length){ p.append(h('p',{},'まだ武器がありません。工房で最初の一本を打ちましょう。')); return; }
   const nm=(id,n)=>!id?'名もなき鍛冶師':id===uid?'あなた':(n||'街の誰か');
   const list=h('div',{class:'wlist'});
-  const sorted=weapons.slice().sort((a,b)=>b.atk-a.atk);
+  const sorted=weapons.slice().sort((a,b)=>(!!a.brokenAt-!!b.brokenAt)||(b.atk-a.atk));
   for(const w of sorted){ const free=isFree(w), mine=w.id===S.rented&&w.renter===uid;
-    const act=mine?h('button',{onclick:()=>giveBack()},'返却'):h('button',{class:free?'hot':'',onclick:()=>rent(w.id)},free?'借りる':'貸出中');
+    const broken=!!w.brokenAt;
+    const act=mine?h('button',{onclick:()=>giveBack()},'返却'):h('button',{class:free?'hot':'',onclick:()=>rent(w.id)},broken?'破壊済み':free?'借りる':'貸出中');
     if(!mine&&(!free||S.rented)) act.disabled=true;
-    const meta=h('div',{class:'meta'},`作：${nm(w.maker,w.makerName)}　`,mine?'あなたが使用中':free?'空き':`${nm(w.renter,w.renterName)}が使用中（〜${new Date(w.until).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})}）`);
-    list.append(h('div',{class:'wp'+(mine?' mine':'')},h('div',{class:'nm'},w.name),h('div',{class:'act'},act),h('div',{},gemTags(w),h('span',{class:'at'},`攻撃力 ${w.atk}`)),meta)); }
+    const when=t=>new Date(t).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    const status=broken?`${nm(w.brokenBy,w.brokenByName)}が壊した（${when(w.brokenAt)}）`:mine?'あなたが使用中':free?'空き':`${nm(w.renter,w.renterName)}が使用中（〜${new Date(w.until).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})}）`;
+    const meta=h('div',{class:'meta'},`作：${nm(w.maker,w.makerName)}　`,status);
+    const uses=broken?h('span',{class:'meta',style:'margin-left:.6em'},'使用回数 0'):h('span',{class:'meta',style:`margin-left:.6em;${w.usesLeft<=3?'color:#ff9a7a':''}`},`使用回数 残り${w.usesLeft}/${w.usesMax}`);
+    list.append(h('div',{class:'wp'+(mine?' mine':'')+(broken?' broken':'')},h('div',{class:'nm'},w.name),h('div',{class:'act'},act),h('div',{},gemTags(w),h('span',{class:'at'},`攻撃力 ${w.atk}`),uses),meta)); }
   p.append(list);
 }
 
