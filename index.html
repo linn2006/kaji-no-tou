@@ -151,7 +151,7 @@ async function api(path,opt){ let r; try{ r=await fetch(SB_URL+'/rest/v1/'+path,
 const rpc=(fn,args)=>api('rpc/'+fn,{method:'POST',body:JSON.stringify(args)});
 function errMsg(e){ return e&&e.code==='network'?'サーバーにつながりません。通信状態を確かめて、もう一度試してください。':(e&&e.msg)||'エラーが起きました'; }
 function cleanWeapon(d){ if(!d) return null; const gems={}; for(const k of GEM.map(x=>x.k)){ const n=+(d.gems&&d.gems[k])||0; if(n>0) gems[k]=Math.min(3,Math.floor(n)); }
-  return {id:String(d.id),name:String(d.name||'無銘').slice(0,16),atk:clamp(Math.floor(+d.atk||1),1,999),gems,metal:!!d.metal,maker:d.maker||null,makerName:String(d.maker_name||'').slice(0,12),renter:d.renter||null,renterName:String(d.renter_name||'').slice(0,12),until:d.rent_until?Date.parse(d.rent_until):0,usesMax:Math.max(0,Math.floor(+d.uses_max||0)),usesLeft:Math.max(0,Math.floor(+d.uses_left||0)),brokenAt:d.broken_at?Date.parse(d.broken_at):0,brokenBy:d.broken_by||null,brokenByName:String(d.broken_by_name||'').slice(0,12)}; }
+  return {id:String(d.id),name:String(d.name||'無銘').slice(0,16),atk:clamp(Math.floor(+d.atk||1),1,999),gems,metal:!!d.metal,maker:d.maker||null,makerName:String(d.maker_name||'').slice(0,12),renter:d.renter||null,renterName:String(d.renter_name||'').slice(0,12),until:d.rent_until?Date.parse(d.rent_until):0,mats:Array.isArray(d.mats)?d.mats.filter(k=>MAT[k]).slice(0,3):[],usesMax:Math.max(0,Math.floor(+d.uses_max||0)),usesLeft:Math.max(0,Math.floor(+d.uses_left||0)),brokenAt:d.broken_at?Date.parse(d.broken_at):0,brokenBy:d.broken_by||null,brokenByName:String(d.broken_by_name||'').slice(0,12)}; }
 const isFree=w=>!w.brokenAt&&(!w.renter||w.until<Date.now());
 function reachedFloor(){ return me&&me.today===today()?clamp(Math.floor(+me.reached||1),1,TOP):1; }
 function markReached(f){ if(!me||f<=reachedFloor()) return; me.reached=f; rpc('reach_floor',{p_token:token,p_floor:f}).catch(()=>{}); }
@@ -413,7 +413,7 @@ function drawHUD(){
   txt(`塔 ${trip.floor}階`,X+10,44,'#ffd9a8',24); txt(`${trip.date}　向き：${DIRN[trip.dir]}`,X+10,66,'#9a94a8',13);
   txt('HP',X+10,96,'#ece6d6',15); for(let i=0;i<HPMAX;i++){ g.fillStyle=i<trip.hp?(trip.hp<=4?'#ff5a4a':'#ff8a2a'):'#2a2a40'; g.fillRect(X+40+i*12.4,82,9.5,16); } txt(`${trip.hp}/${HPMAX}`,X+272,96,'#ece6d6',13,'right');
   txt(w?w.name:'素手',X+10,126,'#fff',17); if(w) txt(`残り${w.usesLeft}/${w.usesMax}回`,X+272,147,w.usesLeft<=3?'#ff7a6a':'#9a94a8',12,'right'); txt(`攻撃力 ${w?w.atk:1}`,X+272,126,'#ffd9a8',15,'right');
-  if(w){ Object.keys(w.gems).forEach((gmk,i)=>{ const m=MAT[gmk], gx=X+10+(i%4)*68, gy=136+Math.floor(i/4)*0; if(i>=4) return; g.fillStyle=m.c; g.fillRect(gx,gy,12,12); txt(`${m.fx}${w.gems[gmk]>1?'×'+w.gems[gmk]:''}`,gx+16,gy+11,'#d8d0c0',12); }); if(Object.keys(w.gems).length>4){ const k5=Object.keys(w.gems)[4]; txt('他'+(Object.keys(w.gems).length-4),X+278,147,'#d8d0c0',12,'right'); } if(!Object.keys(w.gems).length) txt(w.metal?'金属武器：照準が少し広い':'',X+10,147,'#9a94a8',12); }
+  if(w){ matList(w).forEach((k,i)=>{ const m=MAT[k], gx=X+10+i*58; g.fillStyle=m.c; g.fillRect(gx,136,12,12); txt(matLabel(k),gx+16,147,'#d8d0c0',12); }); }
   // automap (window around player)
   const MX=X+10, MY=160, R=10, cs=12.6; g.fillStyle='#06070f'; g.fillRect(MX,MY,cs*(2*R+1),cs*(2*R+1));
   const seen=trip.seen[seenKey()]||new Set();
@@ -462,7 +462,10 @@ function openTown(){ $('town').hidden=false; $('title').hidden=true; renderTabs(
 function renderTabs(){ const el=$('tabs'); el.textContent=''; for(const [k,n] of TABS){ const b=document.createElement('button'); b.textContent=n; b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(k===townTab)); b.onclick=()=>{ townTab=k; renderTabs(); renderPane(); if(k==='armory') refreshWeapons(); }; el.appendChild(b); } }
 function h(tag,attrs,...kids){ const e=document.createElement(tag); for(const [k,v] of Object.entries(attrs||{})){ if(k==='class') e.className=v; else if(k.startsWith('on')) e[k]=v; else if(k==='style') e.style.cssText=v; else e.setAttribute(k,v); } for(const c of kids){ if(c==null||c===false) continue; e.append(c instanceof Node?c:String(c)); } return e; }
 function matChip(k,n,onclick,dis){ const m=MAT[k]; const b=h('button',{class:'mat',onclick},h('i',{style:`background:${m.c}`}),h('b',{},m.n),h('span',{},'×'+n)); if(dis) b.disabled=true; return b; }
-function gemTags(w){ const f=document.createDocumentFragment(); for(const [k,n] of Object.entries(w.gems)){ f.append(h('span',{class:'tag',style:`background:${MAT[k].c}`},MAT[k].fx+(n>1?'×'+n:''))); } if(!Object.keys(w.gems).length) f.append(h('span',{class:'tag',style:'background:#9aa4b4'},w.metal?'金属':'—')); return f; }
+function matList(w){ let l=w.mats&&w.mats.length?w.mats.slice():[...Object.entries(w.gems).flatMap(([k,n])=>Array(n).fill(k)),...(w.metal?['m1']:[])];
+  return l.sort((a,b)=>(!!MAT[a].rank-!!MAT[b].rank)); }
+const matLabel=k=>MAT[k].rank?'金属':MAT[k].fx;
+function gemTags(w){ const f=document.createDocumentFragment(); const l=matList(w); for(const k of l) f.append(h('span',{class:'tag',style:`background:${MAT[k].c}`,title:MAT[k].n},matLabel(k))); if(!l.length) f.append(h('span',{class:'tag',style:'background:#9aa4b4'},'—')); return f; }
 async function renderPane(){
   const p=$('pane'); if(!p||mode!=='town') return; p.textContent='';
   const mw=myWeapon();
@@ -489,7 +492,7 @@ function tab_store(p){ if(townTab!=='store') return false;
   const g2=h('div',{class:'mats'}); let any=false; for(const k of Object.keys(MAT)){ const n=S.mats[k]||0; if(!n) continue; any=true; g2.append(matChip(k,n,null)); }
   p.append(any?g2:h('p',{},'まだ素材がありません。塔で魔物を倒しましょう。'));
   p.append(h('h2',{style:'margin-top:1em'},'素材の性質'));
-  for(const m of MET) p.append(h('p',{class:'note',style:'margin:.2em 0'},`${m.n}（ランク${m.rank}・${m.rank===1?'1〜3階':m.rank===2?'4〜6階':m.rank===3?'7〜9階':'10階'}）：1つごとに攻撃力＋${m.rank}〜${m.rank*3}`));
+  for(const m of MET) p.append(h('p',{class:'note',style:'margin:.2em 0'},`${m.n}（ランク${m.rank}・${m.rank===1?'1〜3階':m.rank===2?'4〜6階':m.rank===3?'7〜9階':'10階'}）：1つごとに攻撃力＋${m.rank===4?4:m.rank}〜${m.rank===4?30:m.rank*3}`));
   for(const m of GEM) p.append(h('p',{class:'note',style:'margin:.2em 0'},`${m.n}：攻撃力＋10〜20、${m.d}`));
   return true; }
 function renderForge(p){
@@ -497,7 +500,7 @@ function renderForge(p){
   const avail={...S.mats}; for(const k of craftSel) avail[k]--;
   const slots=h('div',{class:'slots'}); for(let i=0;i<3;i++){ const k=craftSel[i]; const s=h('div',{class:'slot'+(k?' on':''),title:k?'クリックで外す':''}, k?h('i',{style:`width:1em;height:1em;border-radius:3px;background:${MAT[k].c}`}):'',k?MAT[k].n:'空き'); if(k) s.onclick=()=>{ craftSel.splice(i,1); renderPane(); }; slots.append(s); }
   p.append(slots);
-  let lo=0,hi=0; for(const k of craftSel){ const m=MAT[k]; if(m.rank){ lo+=m.rank; hi+=m.rank*3; } else { lo+=10; hi+=20; } }
+  let lo=0,hi=0; for(const k of craftSel){ const m=MAT[k]; if(m.rank===4){ lo+=4; hi+=30; } else if(m.rank){ lo+=m.rank; hi+=m.rank*3; } else { lo+=10; hi+=20; } }
   const gemsIn=craftSel.filter(k=>!MAT[k].rank);
   p.append(h('p',{},craftSel.length?`攻撃力 ${lo}〜${hi}${gemsIn.length?`　効果：${[...new Set(gemsIn)].map(k=>MAT[k].fx).join('・')}`:''}${craftSel.some(k=>MAT[k].rank)?'　（金属入り：照準が少し広い）':''}`:'下の素材をクリックして入れてください。'));
   const name=h('input',{type:'text',maxlength:'16',placeholder:'武器の名前（空白なら「無銘」）','aria-label':'武器の名前'});
@@ -512,7 +515,7 @@ async function forge(nm){
   if(craftSel.length<3||busy) return; busy=true; let r;
   try{ r=await rpc('craft',{p_token:token,p_mats:craftSel,p_name:nm||''}); }catch(e){ busy=false; showDlg('武器を作れませんでした',errMsg(e)+'\n素材は減っていません。',[['閉じる',hideDlg]]); return; }
   busy=false; applyState(r.state); craftSel=[]; sfx('forge'); const w=cleanWeapon(r.weapon); await refreshWeapons();
-  showDlg('武器が完成した！',`「${w.name}」\n攻撃力 ${w.atk}　使用回数 ${w.usesMax}${Object.keys(w.gems).length?`\n効果：${Object.keys(w.gems).map(k=>MAT[k].fx+(w.gems[k]>1?'×'+w.gems[k]:'')).join('・')}`:''}\n\n武器庫に納められ、街のみんなが借りられるようになった。`,[['武器庫を見る',()=>{ hideDlg(); townTab='armory'; renderTabs(); renderPane(); }],['閉じる',()=>{ hideDlg(); renderPane(); }]]);
+  showDlg('武器が完成した！',`「${w.name}」\n攻撃力 ${w.atk}　使用回数 ${w.usesMax}\n素材：${matList(w).map(matLabel).join('・')}\n\n武器庫に納められ、街のみんなが借りられるようになった。`,[['武器庫を見る',()=>{ hideDlg(); townTab='armory'; renderTabs(); renderPane(); }],['閉じる',()=>{ hideDlg(); renderPane(); }]]);
 }
 async function renderArmory(p){
   p.append(h('h2',{},'武器庫'),h('p',{class:'note'},'街の共有財産。同じ武器を借りられるのは一度にひとりだけ（作った本人でも、貸し出し中なら借りられない）。武器は攻撃を1回当てるごとに使用回数が1減り、0になると壊れる。壊れた武器は3日間だけここに残る。'));
