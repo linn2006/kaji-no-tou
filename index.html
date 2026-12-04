@@ -105,7 +105,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(
 <div class="help">
 <b>探索</b> <kbd>↑</kbd><kbd>W</kbd> 前進　<kbd>↓</kbd><kbd>S</kbd> 後退　<kbd>←</kbd><kbd>A</kbd> / <kbd>→</kbd><kbd>D</kbd> 向きを変える。階段のマスに乗ると上り下りや帰還を選べます。<br>
 <b>戦闘</b> 動き回る魔物に照準を重ね、<b>ボタンを離した瞬間</b>に重なっていれば命中。2秒以内に当てられないと反撃を受けます。<br>
-<b>ルール</b> HPは常に16、街に戻ると全快。力尽きるとその探索で拾った素材は失われます。武器の使用回数は攻撃力の2倍で、攻撃を1回当てるごとに1減り、0で壊れます（回復はできません）。武器の貸し出しは最後に街を出入りしてから60分で期限切れになり、ほかの人が借りられるようになります。ダンジョンは日本時間の日付ごとに作り直されます。
+<b>ルール</b> HPは常に16、街に戻ると全快。力尽きるとその探索で拾った素材は失われ、借りていた武器も壊れます。武器の使用回数は攻撃力の2倍で、攻撃を1回当てるごとに1減り、0で壊れます（回復はできません）。武器の貸し出しは最後に街を出入りしてから60分で期限切れになり、ほかの人が借りられるようになります。ダンジョンは日本時間の日付ごとに作り直されます。
 </div>
 </div>
 <script>
@@ -122,6 +122,7 @@ fit(); addEventListener('resize',fit);
 /* ================= materials & rules ================= */
 const MET=[{k:'m1',n:'銅鉱石',rank:1,c:'#d0844a'},{k:'m2',n:'鉄鉱石',rank:2,c:'#9aa4b4'},{k:'m3',n:'銀鉱石',rank:3,c:'#e6edf6'},{k:'m4',n:'ミスリル',rank:4,c:'#7ff0de'}];
 const GEM=[{k:'ruby',n:'ルビー',c:'#ff3a5a',fx:'大十字',d:'照準が大きな十字になる'},{k:'emerald',n:'エメラルド',c:'#34e08a',fx:'大円',d:'照準がすごく大きな円になる'},{k:'sapphire',n:'サファイア',c:'#3a7cff',fx:'軌跡',d:'押してから離すまでの軌跡も当たり判定'},{k:'diamond',n:'ダイア',c:'#dff6ff',fx:'衛星',d:'照準のまわりを光の玉が回る'},{k:'amber',n:'琥珀',c:'#ffa424',fx:'分身',d:'画面の反対側にもう一つ照準が出る'}];
+const METAL_ATK={m1:[1,3],m2:[4,12],m3:[9,27],m4:[10,34]};
 const MAT=Object.fromEntries([...MET,...GEM].map(m=>[m.k,m]));
 const metalFor=f=>f<=3?'m1':f<=6?'m2':f<=9?'m3':'m4';
 const HPMAX=16, COUNTER=2, TOP=10, RENT_MS=60*60*1000, GEM_RATE=.05;
@@ -237,7 +238,7 @@ async function returnTown(reason){
   for(let i=0;i<3&&!st;i++){ try{ st=await rpc('end_trip',{p_token:token,p_bag:bag,p_dead:dead}); }catch(e){ if(e.code!=='network') break; await new Promise(r=>setTimeout(r,1500)); } }
   if(st) applyState(st);
   const got=Object.entries(bag).map(([k,n])=>`${MAT[k].n}×${n}`).join('、');
-  if(dead) msg='力尽きて、街の人に運ばれた…\n今回拾った素材は失われた。';
+  if(dead) msg='力尽きて、街の人に運ばれた…\n今回拾った素材は失われた。'+(st&&st.broken_weapon?`\n借りていた「${String(st.broken_weapon).slice(0,16)}」は壊れてしまった。`:'');
   else if(!st) msg='サーバーに記録できず、今回の素材は持ち帰れなかった。';
   else if(!st.accepted&&got) msg='記録に不自然な点があったため、今回の素材は受け付けられなかった。';
   else msg=got?`持ち帰った素材：${got}`:'素材は手に入らなかった。';
@@ -492,7 +493,7 @@ function tab_store(p){ if(townTab!=='store') return false;
   const g2=h('div',{class:'mats'}); let any=false; for(const k of Object.keys(MAT)){ const n=S.mats[k]||0; if(!n) continue; any=true; g2.append(matChip(k,n,null)); }
   p.append(any?g2:h('p',{},'まだ素材がありません。塔で魔物を倒しましょう。'));
   p.append(h('h2',{style:'margin-top:1em'},'素材の性質'));
-  for(const m of MET) p.append(h('p',{class:'note',style:'margin:.2em 0'},`${m.n}（ランク${m.rank}・${m.rank===1?'1〜3階':m.rank===2?'4〜6階':m.rank===3?'7〜9階':'10階'}）：1つごとに攻撃力＋${m.rank===4?4:m.rank}〜${m.rank===4?30:m.rank*3}`));
+  for(const m of MET) p.append(h('p',{class:'note',style:'margin:.2em 0'},`${m.n}（ランク${m.rank}・${m.rank===1?'1〜3階':m.rank===2?'4〜6階':m.rank===3?'7〜9階':'10階'}）：1つごとに攻撃力＋${METAL_ATK[m.k][0]}〜${METAL_ATK[m.k][1]}`));
   for(const m of GEM) p.append(h('p',{class:'note',style:'margin:.2em 0'},`${m.n}：攻撃力＋10〜20、${m.d}`));
   return true; }
 function renderForge(p){
@@ -500,7 +501,7 @@ function renderForge(p){
   const avail={...S.mats}; for(const k of craftSel) avail[k]--;
   const slots=h('div',{class:'slots'}); for(let i=0;i<3;i++){ const k=craftSel[i]; const s=h('div',{class:'slot'+(k?' on':''),title:k?'クリックで外す':''}, k?h('i',{style:`width:1em;height:1em;border-radius:3px;background:${MAT[k].c}`}):'',k?MAT[k].n:'空き'); if(k) s.onclick=()=>{ craftSel.splice(i,1); renderPane(); }; slots.append(s); }
   p.append(slots);
-  let lo=0,hi=0; for(const k of craftSel){ const m=MAT[k]; if(m.rank===4){ lo+=4; hi+=30; } else if(m.rank){ lo+=m.rank; hi+=m.rank*3; } else { lo+=10; hi+=20; } }
+  let lo=0,hi=0; for(const k of craftSel){ const m=MAT[k]; if(m.rank){ lo+=METAL_ATK[k][0]; hi+=METAL_ATK[k][1]; } else { lo+=10; hi+=20; } }
   const gemsIn=craftSel.filter(k=>!MAT[k].rank);
   p.append(h('p',{},craftSel.length?`攻撃力 ${lo}〜${hi}${gemsIn.length?`　効果：${[...new Set(gemsIn)].map(k=>MAT[k].fx).join('・')}`:''}${craftSel.some(k=>MAT[k].rank)?'　（金属入り：照準が少し広い）':''}`:'下の素材をクリックして入れてください。'));
   const name=h('input',{type:'text',maxlength:'16',placeholder:'武器の名前（空白なら「無銘」）','aria-label':'武器の名前'});
