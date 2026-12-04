@@ -9,5 +9,6 @@
 5. `005_mithril.sql` … ミスリルの攻撃力を1つにつき4〜30に
 6. `006_metals_and_death.sql` … 金属の攻撃力（鉄4〜12・銀9〜27・ミスリル10〜34）、力尽きたら借りていた武器が壊れる
 7. `007_m5.sql` … 追加素材
+8. `008_champion.sql` … 今日の制覇者
 
 その後、`index.html` の `SB_URL` と `SB_KEY`（publishable key）を新しいプロジェクトの値に書き換える。

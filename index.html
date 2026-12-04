@@ -160,7 +160,9 @@ function reachedFloor(){ return me&&me.today===today()?clamp(Math.floor(+me.reac
 function markReached(f){ if(!me||f<=reachedFloor()) return; me.reached=f; rpc('reach_floor',{p_token:token,p_floor:f}).catch(()=>{}); }
 function applyState(st){ if(!st) return; me=st; uid=st.id; serverToday=st.today||serverToday; S={mats:Object.assign({},st.mats||{}),rented:st.rented||null}; myW=st.weapon?cleanWeapon(st.weapon):null; }
 function myWeapon(){ return S.rented?myW:null; }
-async function refreshWeapons(){ try{ const since=encodeURIComponent(new Date(Date.now()-3*864e5).toISOString()); const rows=await api(`weapons?select=*&or=(broken_at.is.null,broken_at.gt.${since})&order=created_at.desc&limit=300`); weapons=rows.map(cleanWeapon).filter(Boolean); online=true; if(mode==='town'&&townTab==='armory'&&$('dlg').hidden) renderPane(); }catch(e){} }
+let champ=null; // 今日の制覇者 {name, at}
+async function refreshChampion(){ try{ const rows=await api(`champions?select=name,at&day=eq.${today()}`); champ=rows[0]?{name:String(rows[0].name||'').slice(0,12),at:Date.parse(rows[0].at)}:null; }catch(e){} }
+async function refreshWeapons(){ await refreshChampion(); try{ const since=encodeURIComponent(new Date(Date.now()-3*864e5).toISOString()); const rows=await api(`weapons?select=*&or=(broken_at.is.null,broken_at.gt.${since})&order=created_at.desc&limit=300`); weapons=rows.map(cleanWeapon).filter(Boolean); online=true; if(mode==='town'&&townTab==='armory'&&$('dlg').hidden) renderPane(); }catch(e){} }
 async function initNet(){
   token=LS.get('kaji_token',null);
   if(token){ try{ applyState(await rpc('get_state',{p_token:token})); online=true; }catch(e){ if(e.code==='unknown_player'){ token=null; LS.del('kaji_token'); } } }
@@ -315,6 +317,7 @@ function release(){
   B.trail=[]; }
 function win(){
   B.hp=0; B.over={win:true,t:1.6}; trip.kills++; const met=metalFor(B.f); bagAdd(trip.bag,met); let drop=MAT[met].n;
+  if(B.f===TOP&&!trip.claimed){ trip.claimed=true; rpc('claim_champion',{p_token:token}).then(r=>{ if(!r) return; champ={name:String(r.name||'').slice(0,12),at:Date.parse(r.at)}; if(r.mine){ addLog('★ 今日はじめて10階の魔物を倒した！ 今日の制覇者として街に名前が刻まれた','#ffe08a'); sfx('gem'); } }).catch(()=>{}); }
   if(B.f===TOP&&Math.random()<RARE_RATE){ bagAdd(trip.bag,'m5'); drop+=`と${MAT.m5.n}`; sfx('gem'); fxBurst(B.x,B.y,MAT.m5.c,60); }
   if(Math.random()<GEM_RATE){ const gk=GEM[Math.floor(Math.random()*GEM.length)].k; bagAdd(trip.bag,gk); drop+=`と${MAT[gk].n}`; sfx('gem'); }
   else sfx('win');
@@ -465,6 +468,9 @@ function drawTownScene(){
   const hs=[[20,380,120,140],[250,400,110,120],[120,430,110,100]]; for(const [x,y,w,h] of hs){ g.fillStyle='#231a26'; g.fillRect(x,y,w,h); g.beginPath(); g.moveTo(x-10,y); g.lineTo(x+w/2,y-46); g.lineTo(x+w+10,y); g.fillStyle='#3a2028'; g.fill(); g.fillStyle='#ffb04a'; g.fillRect(x+w*.3,y+30,18,22); g.fillRect(x+w*.62,y+30,18,22); }
   const fg=g.createRadialGradient(200,520,10,200,520,170); fg.addColorStop(0,`rgba(255,140,40,${.45+.1*Math.sin(T*9)})`); fg.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=fg; g.fillRect(0,350,420,250);
   g.fillStyle='#120c10'; g.fillRect(0,540,W,60); txt('街　ラズワルド',24,40,'#ffd9a8',26); txt(`本日の塔：${today()}`,24,66,'#9a94a8',14);
+  if(champ){ const y=98; g.fillStyle='#ffd447'; g.beginPath(); g.moveTo(24,y); g.lineTo(28,y-12); g.lineTo(33,y-5); g.lineTo(38,y-14); g.lineTo(43,y-5); g.lineTo(48,y-12); g.lineTo(52,y); g.closePath(); g.fill();
+    txt('本日の制覇者',60,y-2,'#ffe08a',14); txt(champ.name,24,y+26,'#fff6d8',22); txt(new Date(champ.at).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})+' に10階を制覇',24,y+46,'#c8bfae',12); }
+  else txt('本日の制覇者：まだいない',24,94,'#7a7290',13);
 }
 
 function draw(){
@@ -490,6 +496,7 @@ async function renderPane(){
   const mw=myWeapon();
   if(townTab==='plaza'){
     p.append(h('h2',{},'広場'),
+      h('p',{style:'color:#ffe08a'},champ?`本日の制覇者：${champ.name}`:'本日の制覇者：まだいない（その日はじめて10階の魔物を倒した人が名を残す）'),
       h('p',{},'夜ごとに姿を変える塔。上るほど魔物は硬く、落とす金属は上等になる。'),
       h('p',{},'装備：',h('span',{class:'big'},mw?`${mw.name}（攻撃力${mw.atk}・残り${mw.usesLeft}/${mw.usesMax}回）`:'なし（素手・攻撃力1）')),
       mw?h('p',{class:'note'},'レンタル中の武器は、街に戻るか塔に入るたびに期限が60分延びます。'):h('p',{class:'note'},'武器庫で武器を借りると強くなれます。'),
