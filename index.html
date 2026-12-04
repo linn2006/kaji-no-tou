@@ -104,7 +104,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(
 </div>
 <div class="help">
 <b>探索</b> <kbd>↑</kbd><kbd>W</kbd> 前進　<kbd>↓</kbd><kbd>S</kbd> 後退　<kbd>←</kbd><kbd>A</kbd> / <kbd>→</kbd><kbd>D</kbd> 向きを変える。階段のマスに乗ると上り下りや帰還を選べます。<br>
-<b>戦闘</b> 動き回る魔物に照準を重ね、<b>ボタンを離した瞬間</b>に重なっていれば命中。2秒以内に当てられないと反撃を受けます。<br>
+<b>戦闘</b> 動き回る魔物に照準を重ね、<b>ボタンを離した瞬間</b>に重なっていれば命中。2秒以内（8〜10階は1秒以内）に当てられないと反撃を受けます。<br>
 <b>ルール</b> HPは常に16、街に戻ると全快。力尽きるとその探索で拾った素材は失われ、借りていた武器も壊れます。武器の使用回数は攻撃力の2倍で、攻撃を1回当てるごとに1減り、0で壊れます（回復はできません）。武器の貸し出しは最後に街を出入りしてから60分で期限切れになり、ほかの人が借りられるようになります。ダンジョンは日本時間の日付ごとに作り直されます。
 </div>
 </div>
@@ -125,7 +125,9 @@ const GEM=[{k:'ruby',n:'ルビー',c:'#ff3a5a',fx:'大十字',d:'照準が大き
 const METAL_ATK={m1:[1,3],m2:[4,12],m3:[9,27],m4:[10,34]};
 const MAT=Object.fromEntries([...MET,...GEM].map(m=>[m.k,m]));
 const metalFor=f=>f<=3?'m1':f<=6?'m2':f<=9?'m3':'m4';
-const HPMAX=16, COUNTER=2, TOP=10, RENT_MS=60*60*1000, GEM_RATE=.05;
+const HPMAX=16, TOP=10,
+      counterFor=f=>f>=8?1:2,  // 反撃までの秒数（8〜10階は1秒）
+      RENT_MS=60*60*1000, GEM_RATE=.05;
 const sizeOf=f=>20+6*(f-1);
 const ENEMY=[null,
  {kind:'slime',names:['ミドリスライム','アオスライム'],cols:[['#5ad26a','#2a8a3a'],['#5aa8f0','#2a5aa8']]},
@@ -271,7 +273,7 @@ function flushUses(){ if(!B||!B.used) return Promise.resolve(); const n=B.used; 
   const send=k=>rpc('use_weapon',{p_token:token,p_n:n}).catch(e=>{ if(e.code==='network'&&k<2) return new Promise(r=>setTimeout(r,1500)).then(()=>send(k+1)); }); return send(0); }
 function startBattle(){
   const f=trip.floor, E=ENEMY[f], v=Math.random()<.5?0:1, sp=120+f*28, a=rnd(0,TAU);
-  B={f,kind:E.kind,name:E.names[v],col:E.cols[v],hp:f*f+(Math.random()<.5?1:0),max:0,x:V.x+V.w/2,y:V.y+V.h/2,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,sp,r:46,timer:COUNTER,cd:0,t:0,flash:0,turn:rnd(.6,1.4),alpha:1,
+  B={f,kind:E.kind,name:E.names[v],col:E.cols[v],hp:f*f+(Math.random()<.5?1:0),max:0,x:V.x+V.w/2,y:V.y+V.h/2,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,sp,r:46,timer:counterFor(f),ct:counterFor(f),cd:0,t:0,flash:0,turn:rnd(.6,1.4),alpha:1,
      cur:{x:V.x+V.w/2,y:V.y+V.h-60},press:false,trail:[],hits:[],over:null,enter:0};
   B.max=B.hp; mode='battle'; $('c').classList.add('battle'); syncCtl(); addLog(`${B.name}があらわれた！`,'#ff9a7a'); sfx('enc'); safeSteps=4;
 }
@@ -300,7 +302,7 @@ function release(){
   const shapes=allShapes(); const hit=shapes.some(s=>hitTest(s,B.x,B.y,B.r*(B.kind==='bat'?.8:1)));
   B.hits.push({shapes,t:.28,hit});
   if(hit){ const w=trip.weapon, dmg=w?w.atk:1; B.hp-=dmg;
-    if(w){ w.usesLeft--; B.used=(B.used||0)+1; if(w.usesLeft<=0){ addLog(`${w.name}は壊れてしまった…（素手になった）`,'#ff9a7a'); trip.weapon=null; } } B.flash=.18; B.timer=COUNTER; sfx('hit'); fxBurst(B.x,B.y,'#fff',14);
+    if(w){ w.usesLeft--; B.used=(B.used||0)+1; if(w.usesLeft<=0){ addLog(`${w.name}は壊れてしまった…（素手になった）`,'#ff9a7a'); trip.weapon=null; } } B.flash=.18; B.timer=B.ct; sfx('hit'); fxBurst(B.x,B.y,'#fff',14);
     if(B.hp<=0) win(); }
   else sfx('miss');
   B.trail=[]; }
@@ -310,7 +312,7 @@ function win(){
   else sfx('win');
   addLog(`${B.name}をたおした！ ${drop}を手に入れた。`,'#ffe08a'); fxBurst(B.x,B.y,B.col[0],40); }
 function enemyAttack(){
-  const dmg=Math.floor(B.f/2)+1; trip.hp-=dmg; shake=.35; B.timer=COUNTER; sfx('dmg'); addLog(`${B.name}の攻撃！ ${dmg}のダメージ。`,'#ff7a6a');
+  const dmg=Math.floor(B.f/2)+1; trip.hp-=dmg; shake=.35; B.timer=B.ct; sfx('dmg'); addLog(`${B.name}の攻撃！ ${dmg}のダメージ。`,'#ff7a6a');
   if(trip.hp<=0){ trip.hp=0; B.over={win:false,t:1.8}; addLog('力尽きた…','#ff7a6a'); } }
 let parts=[];
 function fxBurst(x,y,c,n){ for(let i=0;i<n;i++){ const a=rnd(0,TAU), v=rnd(60,320); parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,t:rnd(.3,.7),c}); } }
@@ -441,7 +443,7 @@ function drawBattleHUD(){
   const e=B; const gx=V.x+V.w/2-170;
   g.fillStyle='rgba(0,0,0,.6)'; g.fillRect(gx-10,V.y+8,360,46); txt(e.name,gx,V.y+28,'#fff',16);
   g.fillStyle='#2a1a24'; g.fillRect(gx,V.y+36,340,9); g.fillStyle=e.hp/e.max>.3?'#ff5a6a':'#ffb04a'; g.fillRect(gx,V.y+36,340*clamp(e.hp/e.max,0,1),9);
-  const tw=clamp(e.timer/COUNTER,0,1); g.fillStyle='rgba(0,0,0,.5)'; g.fillRect(V.x+V.w-150,V.y+V.h-30,136,16); g.fillStyle=tw<.34?'#ff5a4a':'#8ad0ff'; g.fillRect(V.x+V.w-148,V.y+V.h-28,132*tw,12); txt('反撃まで',V.x+V.w-154,V.y+V.h-17,'#ece6d6',12,'right');
+  const tw=clamp(e.timer/e.ct,0,1); g.fillStyle='rgba(0,0,0,.5)'; g.fillRect(V.x+V.w-150,V.y+V.h-30,136,16); g.fillStyle=tw<.34?'#ff5a4a':'#8ad0ff'; g.fillRect(V.x+V.w-148,V.y+V.h-28,132*tw,12); txt('反撃まで',V.x+V.w-154,V.y+V.h-17,'#ece6d6',12,'right');
   if(e.over){ g.fillStyle='rgba(0,0,0,.45)'; g.fillRect(V.x,V.y+V.h/2-40,V.w,80); txt(e.over.win?'勝利！':'力尽きた…',V.x+V.w/2,V.y+V.h/2+12,e.over.win?'#ffe08a':'#ff7a6a',36,'center'); }
 }
 function drawTownScene(){
