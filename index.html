@@ -420,6 +420,12 @@ function drawHUD(){
   const seen=trip.seen[seenKey()]||new Set();
   for(let dy=-R;dy<=R;dy++) for(let dx=-R;dx<=R;dx++){ const x=trip.x+dx, y=trip.y+dy; if(!seen.has(x+','+y)) continue; const c=cell(x,y), px=MX+(dx+R)*cs, py=MY+(dy+R)*cs;
     g.fillStyle=c==='#'?'#3a3450':c==='U'?'#ffb04a':c==='D'?'#5ab0ff':'#1c1e34'; g.fillRect(px,py,cs-.6,cs-.6); }
+  // the up stairs are always marked, even on unexplored squares; off the window they sit on its edge with an arrow
+  if(trip.map.up){ const ux=trip.map.up[0]-trip.x, uy=trip.map.up[1]-trip.y, inside=Math.abs(ux)<=R&&Math.abs(uy)<=R;
+    const k=inside?1:(R-1)/Math.max(Math.abs(ux),Math.abs(uy)), cx=MX+(R+ux*k)*cs+cs/2, cy=MY+(R+uy*k)*cs+cs/2, pulse=.75+.25*Math.sin(T*4);
+    g.fillStyle=`rgba(255,176,74,${pulse})`; g.fillRect(cx-cs/2+.5,cy-cs/2+.5,cs-1.6,cs-1.6); g.strokeStyle='#fff3d0'; g.lineWidth=1.2; g.strokeRect(cx-cs/2+.5,cy-cs/2+.5,cs-1.6,cs-1.6);
+    if(!inside){ const a=Math.atan2(uy,ux); g.save(); g.translate(cx,cy); g.rotate(a); g.fillStyle='#fff3d0'; g.beginPath(); g.moveTo(cs*.9,0); g.lineTo(cs*.45,-cs*.35); g.lineTo(cs*.45,cs*.35); g.closePath(); g.fill(); g.restore();
+      txt(`${Math.abs(trip.map.up[0]-trip.x)+Math.abs(trip.map.up[1]-trip.y)}`,clamp(cx,MX+10,MX+cs*(2*R+1)-10),clamp(cy+(uy>0?-9:17),MY+12,MY+cs*(2*R+1)-4),'#ffd9a8',10,'center'); } }
   const pxm=MX+R*cs+cs/2, pym=MY+R*cs+cs/2; g.save(); g.translate(pxm,pym); g.rotate(trip.dir*Math.PI/2); g.fillStyle='#fff'; g.beginPath(); g.moveTo(5,0); g.lineTo(-4,-4); g.lineTo(-4,4); g.closePath(); g.fill(); g.restore();
   { const ly=MY+cs*(2*R+1)+8; g.fillStyle='#ffb04a'; g.fillRect(MX,ly,10,10); txt('上り階段',MX+14,ly+10,'#9a94a8',12); g.fillStyle='#5ab0ff'; g.fillRect(MX+90,ly,10,10); txt('下り階段',MX+104,ly+10,'#9a94a8',12); }
   // bag
