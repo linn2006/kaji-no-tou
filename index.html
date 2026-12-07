@@ -60,6 +60,8 @@ input[type=text]:focus,button:focus-visible{outline:2px solid var(--fire);outlin
 .wp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.2em .8em;background:#17192f;border:1px solid #2f3154;border-radius:8px;padding:.6em .8em}
 .wp.mine{border-color:var(--fire)}
 .wp.broken{opacity:.5;border-style:dashed}
+.btnlink{display:inline-flex;align-items:center;min-height:36px;padding:.5em .9em;border-radius:6px;border:1px solid var(--fire);background:#7a2e0e;color:#fff;text-decoration:none;font:inherit}
+.btnlink[aria-disabled=true]{opacity:.45;pointer-events:none}
 .wp.broken .nm{text-decoration:line-through}
 .wp .nm{font-size:1.1em;color:#fff}
 .wp .at{color:#ffd9a8;text-align:right;white-space:nowrap}
@@ -482,7 +484,7 @@ function draw(){
 }
 
 /* ================= town UI ================= */
-const TABS=[['plaza','広場'],['forge','工房'],['armory','武器庫'],['store','倉庫']];
+const TABS=[['plaza','広場'],['forge','工房'],['armory','武器庫'],['store','倉庫'],['maps','地図']];
 function openTown(){ $('town').hidden=false; $('title').hidden=true; renderTabs(); renderPane(); }
 function renderTabs(){ const el=$('tabs'); el.textContent=''; for(const [k,n] of TABS){ const b=document.createElement('button'); b.textContent=n; b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(k===townTab)); b.onclick=()=>{ townTab=k; renderTabs(); renderPane(); if(k==='armory') refreshWeapons(); }; el.appendChild(b); } }
 function h(tag,attrs,...kids){ const e=document.createElement(tag); for(const [k,v] of Object.entries(attrs||{})){ if(k==='class') e.className=v; else if(k.startsWith('on')) e[k]=v; else if(k==='style') e.style.cssText=v; else e.setAttribute(k,v); } for(const c of kids){ if(c==null||c===false) continue; e.append(c instanceof Node?c:String(c)); } return e; }
@@ -512,6 +514,7 @@ async function renderPane(){
   else if(tab_store(p)){}
   else if(townTab==='forge') renderForge(p);
   else if(townTab==='armory') await renderArmory(p);
+  else if(townTab==='maps') await renderMaps(p);
 }
 function tab_store(p){ if(townTab!=='store') return false;
   p.append(h('h2',{},'倉庫'),h('p',{class:'note'},'持ち帰った素材。工房で3つ選ぶと武器になります（使用回数は攻撃力の2倍）。'));
@@ -521,6 +524,39 @@ function tab_store(p){ if(townTab!=='store') return false;
   for(const m of MET.filter(x=>!x.hidden)) p.append(h('p',{class:'note',style:'margin:.2em 0'},`${m.n}（ランク${m.rank}・${m.rank===1?'1〜3階':m.rank===2?'4〜6階':m.rank===3?'7〜9階':'10階'}）：1つごとに攻撃力＋${METAL_ATK[m.k][0]}〜${METAL_ATK[m.k][1]}`));
   for(const m of GEM) p.append(h('p',{class:'note',style:'margin:.2em 0'},`${m.n}：攻撃力＋10〜20、${m.d}`));
   return true; }
+/* ---- 地図の書き出し（街でだけ使える） ---- */
+async function mapImage(date,f,seen){
+  const m=await loadFloor(date,f), N=m.size, cs=clamp(Math.floor(760/N),8,24), pad=28, top=64, Wd=N*cs+pad*2, Hd=N*cs+top+pad+22;
+  const c=document.createElement('canvas'); c.width=Wd; c.height=Hd; const x=c.getContext('2d');
+  x.fillStyle='#0b0d1a'; x.fillRect(0,0,Wd,Hd);
+  x.fillStyle='#ffd9a8'; x.font=`22px ${FONT}`; x.textBaseline='alphabetic'; x.fillText(`鍛冶の塔　${f}階`,pad,36);
+  let n=0, open=0; for(const r of m.rows) for(const ch of r) if(ch!=='#') open++;
+  for(let y=0;y<N;y++) for(let i=0;i<N;i++){ const ch=m.rows[y][i]; if(!seen.has(i+','+y)) continue; if(ch!=='#') n++;
+    x.fillStyle=ch==='#'?'#241d30':ch==='U'?'#ffb04a':ch==='D'?'#5ab0ff':'#5a6496'; x.fillRect(pad+i*cs,top+y*cs,cs-1,cs-1); }
+  x.strokeStyle='#2b2c45'; x.lineWidth=2; x.strokeRect(pad-3,top-3,N*cs+5,N*cs+5);
+  const pct=Math.round(n/Math.max(1,open)*100);
+  x.fillStyle='#9a94a8'; x.font=`13px ${FONT}`; x.fillText(`${date}　${N}×${N}マス　踏破 ${pct}%`,pad,56);
+  x.fillStyle='#ffb04a'; x.fillRect(pad,Hd-26,10,10); x.fillStyle='#9a94a8'; x.fillText('上り階段',pad+14,Hd-17);
+  x.fillStyle='#5ab0ff'; x.fillRect(pad+90,Hd-26,10,10); x.fillStyle='#9a94a8'; x.fillText('下り階段',pad+104,Hd-17);
+  x.textAlign='right'; x.fillText(me&&me.name?`記録：${me.name}`:'',Wd-pad,Hd-17);
+  return {url:c.toDataURL('image/png'),pct};
+}
+async function renderMaps(p){
+  p.append(h('h2',{},'地図'),h('p',{class:'note'},'今日歩いた階の地図を画像にできます（このブラウザに残っている記録から作ります）。日付が変わると塔が作り直されるので、地図も消えます。'));
+  const date=today(), saved=LS.get('kaji_seen',null);
+  const floors=saved&&saved.date===date&&saved.floors?Object.keys(saved.floors).map(Number).filter(f=>f>=1&&f<=TOP&&saved.floors[f].length).sort((a,b)=>a-b):[];
+  if(!floors.length){ p.append(h('p',{},'今日はまだ塔を歩いていません。')); return; }
+  const list=h('div',{class:'wlist'}); p.append(list);
+  for(const f of floors){
+    const img=h('img',{alt:`${f}階の地図`,style:'width:100%;max-width:320px;display:block;border-radius:6px;background:#0b0d1a;margin-top:.4em'});
+    const dl=h('a',{class:'btnlink',download:`kaji-no-tou_${date}_${f}F.png`},'画像を保存'); dl.setAttribute('aria-disabled','true');
+    const info=h('span',{class:'meta'},'作成中…');
+    list.append(h('div',{class:'wp'},h('div',{class:'nm'},`${f}階`),h('div',{class:'act'},dl),h('div',{style:'grid-column:1/-1'},info,img)));
+    try{ const r=await mapImage(date,f,new Set(saved.floors[f])); if(townTab!=='maps'||mode!=='town') return; img.src=r.url; dl.href=r.url; dl.removeAttribute('aria-disabled'); info.textContent=`踏破 ${r.pct}%`; }
+    catch(e){ info.textContent='地図を作れませんでした'; }
+  }
+  p.append(h('p',{class:'note',style:'margin-top:.6em'},'スマホで保存できないときは、地図の画像を長押しして保存してください。'));
+}
 function renderForge(p){
   p.append(h('h2',{},'工房'),h('p',{class:'note'},'素材を3つ選んで武器を打つ。失敗はないが、攻撃力はランダム。宝石を入れると照準が広がる（複数入れると全部の効果が出る）。'));
   const avail={...S.mats}; for(const k of craftSel) avail[k]--;
